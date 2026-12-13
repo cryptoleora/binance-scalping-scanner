@@ -1,258 +1,343 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bitcoin Global Liquidity Dashboard</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#0b1220;color:#eaf1ff;font-family:Arial,sans-serif;padding:18px}
-main{max-width:1000px;margin:auto}
-h1{font-size:25px}
-.sub{color:#91a2bb;font-size:13px}
-button{background:#2455a0;color:white;border:0;padding:13px 20px;border-radius:9px;font-size:15px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px;margin-top:18px}
-.card{background:#152238;padding:18px;border-radius:13px;border:1px solid #293b56}
-.label{color:#9aacc5;font-size:13px}
-.value{font-size:24px;font-weight:bold;margin:12px 0}
-.green{color:#35d49a}
-.red{color:#ff7777}
-.yellow{color:#f5c76b}
-.section{margin-top:28px}
-.row{display:flex;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid #293b56;font-size:14px}
-small{color:#9aacc5;line-height:1.6}
-</style>
-</head>
-
-<body>
-<main>
-
-<h1>₿ Bitcoin × Global Liquidity</h1>
-<p class="sub">FOUR YEAR CYCLE RESEARCH DASHBOARD</p>
-
-<button onclick="refresh()">↻ REFRESH DATA</button>
-<p class="sub" id="updated">Waiting for data...</p>
-
-<div class="grid">
-
-<div class="card">
-<div class="label">BITCOIN PRICE</div>
-<div class="value" id="price">Loading...</div>
-<div id="change">--</div>
-</div>
-
-<div class="card">
-<div class="label">BTC 24H VOLUME</div>
-<div class="value" id="volume">--</div>
-</div>
-
-<div class="card">
-<div class="label">BTC WEEKLY STRUCTURE</div>
-<div class="value yellow" id="structure">Loading...</div>
-</div>
-
-<div class="card">
-<div class="label">STABLECOIN SUPPLY</div>
-<div class="value" id="stable">Loading...</div>
-<div id="stablechange">--</div>
-</div>
-
-</div>
-
-<h3 class="section">GLOBAL LIQUIDITY MONITOR</h3>
-<div class="card">
-
-<div class="row">
-<span>Global Liquidity Index</span>
-<b class="yellow">Source required</b>
-</div>
-
-<div class="row">
-<span>Global M2 Growth</span>
-<b class="yellow">Monthly data required</b>
-</div>
-
-<div class="row">
-<span>Fed Net Liquidity</span>
-<b class="yellow">FRED integration required</b>
-</div>
-
-<div class="row">
-<span>US Dollar Index (DXY)</span>
-<b class="yellow">Data source required</b>
-</div>
-
-<div class="row">
-<span>China Credit Impulse</span>
-<b class="yellow">Monthly data required</b>
-</div>
-
-</div>
-
-<h3 class="section">BITCOIN MARKET MONITOR</h3>
-<div class="card">
-
-<div class="row">
-<span>BTC Spot ETF Netflows</span>
-<b class="yellow">Data source required</b>
-</div>
-
-<div class="row">
-<span>Stablecoin Liquidity</span>
-<b id="stableSignal">Loading...</b>
-</div>
-
-<div class="row">
-<span>Weekly Market Structure</span>
-<b id="marketSignal">Loading...</b>
-</div>
-
-<div class="row">
-<span>On-chain Accumulation</span>
-<b class="yellow">Provider API required</b>
-</div>
-
-</div>
-
-<h3 class="section">CYCLE INTERPRETATION</h3>
-<div class="card">
-<div class="value yellow" id="cycle">INSUFFICIENT DATA</div>
-<small>
-A bullish confirmation requires sustained improvement
-in global liquidity and Bitcoin weekly market structure.
-Missing data is never treated as bullish.
-</small>
-</div>
-
-<p class="sub section">
-Sources: Binance Public API and DeFiLlama.
-Macro and ETF data require additional integrations.
-</p>
-
-</main>
 
 <script>
+
 const $ = id => document.getElementById(id);
 
-function money(n){
- return '$'+Number(n).toLocaleString('en-US',{
- maximumFractionDigits:0
- });
-}
+async function getJSON(url, timeout = 15000) {
 
-async function refresh(){
+  const controller = new AbortController();
 
- $('updated').textContent='Refreshing data...';
+  const timer = setTimeout(() => controller.abort(), timeout);
 
- try{
+  try {
 
-  const [ticker, candles, stable] = await Promise.all([
+    const response = await fetch(url, {
 
-   fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT')
-   .then(r=>{if(!r.ok)throw Error('BTC API error');return r.json()}),
+      signal: controller.signal,
 
-   fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1w&limit=20')
-   .then(r=>{if(!r.ok)throw Error('Chart API error');return r.json()}),
+      cache: "no-store"
 
-   fetch('https://stablecoins.llama.fi/stablecoincharts/all')
-   .then(r=>{if(!r.ok)throw Error('Stablecoin API error');return r.json()})
+    });
 
-  ]);
+    if (!response.ok) throw new Error("HTTP " + response.status);
 
-  $('price').textContent=money(ticker.lastPrice);
+    return await response.json();
 
-  const change=Number(ticker.priceChangePercent);
+  } finally {
 
-  $('change').textContent=(change>=0?'+':'')+
-    change.toFixed(2)+'% (24H)';
-
-  $('change').className=change>=0?'green':'red';
-
-  $('volume').textContent=money(ticker.quoteVolume);
-
-  // Weekly market structure
-
-  const highs=candles.map(x=>Number(x[2]));
-  const lows=candles.map(x=>Number(x[3]));
-
-  const n= candles.length;
-  const currentHigh=highs[n-1];
-  const previousHigh=highs[n-2];
-  const currentLow=lows[n-1];
-  const previousLow=lows[n-2];
-
-  let bullish=currentHigh>previousHigh &&
-              currentLow>previousLow;
-
-  let bearish=currentHigh<previousHigh &&
-              currentLow<previousLow;
-
-  let structure=bullish?'Higher High + Higher Low':
-    bearish?'Lower High + Lower Low':'Mixed Structure';
-
-  $('structure').textContent=structure;
-  $('structure').className='value '+(bullish?'green':bearish?'red':'yellow');
-
-  $('marketSignal').textContent=structure;
-
-  // Stablecoin supply
-
-  const latest=stable[stable.length-1];
-  const weekAgo=stable.find(x=>x.date<=latest.date-7*86400);
-
-  const total=latest.totalCirculatingUSD;
-
-  $('stable').textContent=money(
-    Object.values(total).reduce((a,b)=>a+Number(b||0),0)
-  );
-
-  if(weekAgo){
-
-    const oldTotal=Object.values(
-      weekAgo.totalCirculatingUSD
-    ).reduce((a,b)=>a+Number(b||0),0);
-
-    const newTotal=Object.values(total)
-      .reduce((a,b)=>a+Number(b||0),0);
-
-    const pct=(newTotal/oldTotal-1)*100;
-
-    $('stablechange').textContent=
-      (pct>=0?'+':'')+pct.toFixed(2)+'% (7D)';
-
-    $('stablechange').className=pct>=0?'green':'red';
-
-    $('stableSignal').textContent=
-      pct>0?'Supply Expanding':
-      pct<0?'Supply Contracting':'Flat';
-
-    $('stableSignal').className=
-      pct>0?'green':'red';
+    clearTimeout(timer);
 
   }
 
-  $('cycle').textContent=
-    bullish?'BTC Structure Improving — Macro Confirmation Pending':
-    bearish?'BTC Structure Bearish':
-    'Mixed / Awaiting Confirmation';
+}
 
-  $('cycle').className='value '+
-    (bullish?'green':bearish?'red':'yellow');
+async function getFirst(urls) {
 
-  $('updated').textContent=
-    'Last updated: '+new Date().toLocaleString();
+  let error;
 
- }catch(error){
+  for (const url of urls) {
 
-  $('updated').textContent=
-    'Some data unavailable: '+error.message;
+    try {
 
- }
+      return await getJSON(url);
+
+    } catch (e) {
+
+      error = e;
+
+    }
+
+  }
+
+  throw error || new Error("All sources failed");
+
+}
+
+function money(n) {
+
+  return "$" + Number(n).toLocaleString("en-US", {
+
+    maximumFractionDigits: 0
+
+  });
+
+}
+
+function status(id, message, color = "yellow") {
+
+  const el = $(id);
+
+  if (!el) return;
+
+  el.textContent = message;
+
+  el.className = color;
+
+}
+
+async function loadBTC() {
+
+  try {
+
+    const data = await getFirst([
+
+      "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+
+      "https://api1.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT"
+
+    ]);
+
+    $("price").textContent = money(data.lastPrice);
+
+    $("volume").textContent = money(data.quoteVolume);
+
+    const change = Number(data.priceChangePercent);
+
+    $("change").textContent =
+
+      (change >= 0 ? "+" : "") + change.toFixed(2) + "% (24H)";
+
+    $("change").className = change >= 0 ? "green" : "red";
+
+    return true;
+
+  } catch (e) {
+
+    $("price").textContent = "Unavailable";
+
+    $("volume").textContent = "Unavailable";
+
+    status("change", "BTC API: " + e.message, "red");
+
+    return false;
+
+  }
+
+}
+
+async function loadStructure() {
+
+  try {
+
+    const candles = await getFirst([
+
+      "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1w&limit=20",
+
+      "https://api1.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1w&limit=20"
+
+    ]);
+
+    if (!Array.isArray(candles) || candles.length < 4)
+
+      throw new Error("Insufficient candles");
+
+    // Use completed weekly candles only
+
+    const a = candles[candles.length - 3];
+
+    const b = candles[candles.length - 2];
+
+    const higherHigh = Number(b[2]) > Number(a[2]);
+
+    const higherLow = Number(b[3]) > Number(a[3]);
+
+    const lowerHigh = Number(b[2]) < Number(a[2]);
+
+    const lowerLow = Number(b[3]) < Number(a[3]);
+
+    let result = "Mixed Structure";
+
+    let color = "yellow";
+
+    if (higherHigh && higherLow) {
+
+      result = "Higher High + Higher Low";
+
+      color = "green";
+
+    } else if (lowerHigh && lowerLow) {
+
+      result = "Lower High + Lower Low";
+
+      color = "red";
+
+    }
+
+    $("structure").textContent = result;
+
+    $("structure").className = "value " + color;
+
+    status("marketSignal", result, color);
+
+    return true;
+
+  } catch (e) {
+
+    $("structure").textContent = "Unavailable";
+
+    status("marketSignal", "API Error: " + e.message, "red");
+
+    return false;
+
+  }
+
+}
+
+async function loadStablecoins() {
+
+  try {
+
+    const data = await getJSON(
+
+      "https://stablecoins.llama.fi/stablecoincharts/all",
+
+      25000
+
+    );
+
+    if (!Array.isArray(data) || data.length < 8)
+
+      throw new Error("Insufficient data");
+
+    const latest = data[data.length - 1];
+
+    const target = latest.date - 7 * 86400;
+
+    let old = null;
+
+    for (const item of data) {
+
+      if (item.date <= target) old = item;
+
+    }
+
+    const total = Number(
+
+      latest.totalCirculatingUSD?.peggedUSD
+
+    );
+
+    if (!Number.isFinite(total) || total <= 0)
+
+      throw new Error("Supply data unavailable");
+
+    $("stable").textContent = money(total);
+
+    if (old) {
+
+      const previous = Number(
+
+        old.totalCirculatingUSD?.peggedUSD
+
+      );
+
+      if (previous > 0) {
+
+        const pct = ((total / previous) - 1) * 100;
+
+        $("stablechange").textContent =
+
+          (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% (7D)";
+
+        $("stablechange").className =
+
+          pct >= 0 ? "green" : "red";
+
+        status(
+
+          "stableSignal",
+
+          pct > 0 ? "Supply Expanding" :
+
+          pct < 0 ? "Supply Contracting" : "Flat",
+
+          pct > 0 ? "green" : "red"
+
+        );
+
+      }
+
+    }
+
+    return true;
+
+  } catch (e) {
+
+    $("stable").textContent = "Unavailable";
+
+    status("stablechange", "API Error: " + e.message, "red");
+
+    status("stableSignal", "Data unavailable", "red");
+
+    return false;
+
+  }
+
+}
+
+async function refresh() {
+
+  $("updated").textContent = "Refreshing data...";
+
+  $("price").textContent = "Loading...";
+
+  $("volume").textContent = "Loading...";
+
+  $("structure").textContent = "Loading...";
+
+  $("stable").textContent = "Loading...";
+
+  const results = await Promise.allSettled([
+
+    loadBTC(),
+
+    loadStructure(),
+
+    loadStablecoins()
+
+  ]);
+
+  const successful = results.filter(
+
+    r => r.status === "fulfilled" && r.value === true
+
+  ).length;
+
+  $("updated").textContent =
+
+    "Updated: " + new Date().toLocaleString() +
+
+    " | " + successful + "/3 data sources working";
+
+  const structure = $("structure").textContent;
+
+  const macroMissing =
+
+    $("stable").textContent === "Unavailable";
+
+  $("cycle").textContent =
+
+    structure === "Higher High + Higher Low"
+
+      ? "Structure Improving — Macro Confirmation Pending"
+
+      : structure === "Lower High + Lower Low"
+
+      ? "Bearish Structure"
+
+      : "Mixed / Awaiting Confirmation";
+
+  if (macroMissing ||
+
+      structure === "Unavailable") {
+
+    $("cycle").textContent += " — Incomplete Data";
+
+  }
 
 }
 
 refresh();
+
 </script>
-</body>
-</html>
